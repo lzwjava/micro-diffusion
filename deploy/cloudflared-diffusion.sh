@@ -30,15 +30,21 @@ if [ -f /etc/cloudflared/diffusion.token ]; then
 fi
 
 echo "cloudflared: quick tunnel -> localhost:${PORT} (ephemeral URL)"
-/opt/instance-tools/bin/cloudflared tunnel \
-  --no-autoupdate \
-  --metrics 127.0.0.1:20254 \
-  --url "http://127.0.0.1:${PORT}" 2>&1 |
-  while IFS= read -r line; do
-    echo "$line"
-    url=$(printf '%s' "$line" | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1)
-    if [ -n "$url" ] && [ "$url" != "$(cat "$URL_FILE" 2>/dev/null)" ]; then
-      printf '%s\n' "$url" > "$URL_FILE"
-      echo "PUBLIC URL: $url"
-    fi
-  done
+while true; do
+  /opt/instance-tools/bin/cloudflared tunnel \
+    --no-autoupdate \
+    --metrics 127.0.0.1:20254 \
+    --url "http://127.0.0.1:${PORT}" 2>&1 |
+    while IFS= read -r line; do
+      echo "$line"
+      url=$(printf '%s' "$line" | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1)
+      if [ -n "$url" ] && [ "$url" != "$(cat "$URL_FILE" 2>/dev/null)" ]; then
+        printf '%s\n' "$url" > "$URL_FILE"
+        echo "PUBLIC URL: $url"
+      fi
+    done
+  # quick-tunnel creation is rate limited (HTTP 429 on this shared IP); back off
+  # instead of hammering it, and the URL file keeps the last live hostname
+  echo "cloudflared: quick tunnel exited, retrying in 120s"
+  sleep 120
+done

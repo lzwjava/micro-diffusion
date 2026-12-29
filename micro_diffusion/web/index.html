@@ -338,15 +338,20 @@ function setStatus(online, text) {
   $("status-text").textContent = text;
 }
 
-async function init() {
+async function refreshHealth() {
   try {
     const health = await (await fetch("/health")).json();
-    setStatus(true, "online");
+    setStatus(true, health.status === "ok" ? "online" : "loading");
     $("badge-model").textContent = `${health.model} · step ${health.step} · ${(health.params / 1e6).toFixed(1)}M params`;
     $("badge-device").textContent = `${health.device.replace("cuda:0", "cuda").replace("cuda", "GPU")} · ${health.dtype} · ${health.image_size}→${health.image_size * 8}px`;
   } catch (e) {
     setStatus(false, "offline");
   }
+}
+
+async function init() {
+  await refreshHealth();
+  setInterval(refreshHealth, 15000);
 
   const info = await (await fetch("/api/classes")).json();
   state.classes = info.classes;
@@ -438,7 +443,6 @@ function go() {
   $("bar").style.width = "2%";
 
   if (state.es) state.es.close();
-  const t0 = performance.now();
   const es = new EventSource("/api/stream?" + params.toString());
   state.es = es;
 
@@ -499,8 +503,6 @@ function go() {
     $("go").disabled = false;
     $("go").textContent = "Generate";
   }
-  window.__finish = finish;
-  window.__t0 = t0;
 }
 
 function escapeHtml(s) {

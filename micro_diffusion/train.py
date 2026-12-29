@@ -71,9 +71,9 @@ def _preview(ema_model: UNet, diffusion: GaussianDiffusion, device, path: Path, 
     y = torch.arange(n, device=device)
     imgs = diffusion.sample(ema_model, y, steps=24, guidance=2.5, seed=1234)
     tiles = [upscale(to_uint8(im), 4) for im in imgs.float().cpu().numpy().transpose(0, 2, 3, 1)]
-    sheet = grid(tiles[:8]) if n > 8 else grid(tiles)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    (path.parent / f"step_{step:07d}.png").write_bytes(encode_png(sheet))
+    sheet = grid(tiles, cols=n)
+    path.mkdir(parents=True, exist_ok=True)
+    (path / f"step_{step:07d}.png").write_bytes(encode_png(sheet))
 
 
 def train(cfg: TrainConfig) -> Path:

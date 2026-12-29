@@ -48,12 +48,12 @@ def upscale(rgb: np.ndarray, factor: int) -> np.ndarray:
     return np.repeat(np.repeat(rgb, factor, axis=0), factor, axis=1)
 
 
-def grid(tiles: list[np.ndarray], pad: int = 2, pad_value: int = 18) -> np.ndarray:
-    """Lay tiles out in the squarest grid with a small separator."""
+def grid(tiles: list[np.ndarray], pad: int = 2, pad_value: int = 18, cols: int | None = None) -> np.ndarray:
+    """Lay tiles out in a square-ish grid (or ``cols`` wide) with a small separator."""
     n = len(tiles)
     if n == 1:
         return tiles[0]
-    cols = int(np.ceil(np.sqrt(n)))
+    cols = cols or int(np.ceil(np.sqrt(n)))
     rows = int(np.ceil(n / cols))
     th, tw = tiles[0].shape[:2]
     out = np.full((rows * th + (rows + 1) * pad, cols * tw + (cols + 1) * pad, 3), pad_value, np.uint8)
