@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>micro-diffusion</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #151a22;
+    --panel-2: #1b2230;
+    --border: #262f3d;
+    --text: #e6edf3;
+    --muted: #8b98a9;
+    --accent: #a371f7;
+    --accent-2: #4f9cf9;
+    --accent-soft: #2a1e46;
+    --ok: #3fb950;
+    --err: #f85149;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(900px 500px at 85% -10%, #1d1832 0%, transparent 60%),
+      radial-gradient(700px 400px at 10% 0%, #101a2b 0%, transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 13px 20px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(rgba(21,26,34,.9), rgba(14,17,22,.55));
+    backdrop-filter: blur(6px);
+    position: sticky; top: 0; z-index: 10;
+  }
+  header h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: .2px; }
+  header h1 span { color: var(--accent); }
+  .badge {
+    font: 12px/1 var(--mono); color: var(--muted);
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 999px; padding: 5px 10px; white-space: nowrap;
+  }
+  .spacer { flex: 1; }
+  #status { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+  #status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  #status.online .dot { background: var(--ok); box-shadow: 0 0 8px rgba(63,185,80,.7); }
+  #status.offline .dot { background: var(--err); }
+
+  main {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 18px;
+    padding: 18px 20px 40px;
+    max-width: 1240px;
+    margin: 0 auto;
+    align-items: start;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .card h2 {
+    margin: 0 0 12px; font-size: 12px; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted); font-weight: 600;
+  }
+
+  label.row { display: block; margin-bottom: 14px; }
+  label.row .label {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 12px; color: var(--muted); margin-bottom: 6px;
+  }
+  label.row .label b { color: var(--text); font: 600 12px/1 var(--mono); }
+
+  input[type="text"], input[type="number"] {
+    width: 100%; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 11px 12px; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input[type="text"]:focus, input[type="number"]:focus {
+    border-color: #4a3a78; box-shadow: 0 0 0 3px rgba(163,113,247,.13);
+  }
+  input[type="text"]::placeholder { color: #5b6675; }
+
+  input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 5px;
+    background: #232c3b; border-radius: 999px; outline: none; }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--accent); border: 2px solid #0e1116; cursor: pointer;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 15px; height: 15px; border-radius: 50%; background: var(--accent);
+    border: 2px solid #0e1116; cursor: pointer;
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 14px; }
+  .chip {
+    font: 12px/1 var(--mono); color: var(--muted);
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 999px; padding: 6px 10px; cursor: pointer;
+    transition: all .12s;
+  }
+  .chip:hover { color: var(--text); border-color: #3a465b; }
+  .chip.active { color: #dcc9ff; background: var(--accent-soft); border-color: #4c3a7d; }
+
+  button {
+    font: inherit; color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 9px 14px; cursor: pointer;
+    transition: background .12s, border-color .12s, opacity .12s, transform .05s;
+  }
+  button:hover { background: #232c3b; border-color: #334054; }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary {
+    width: 100%; padding: 12px 14px; font-weight: 650;
+    background: linear-gradient(180deg, #b184ff, #8b5cf6);
+    border-color: #7c4ddb; color: #0f0a1a;
+  }
+  button.primary:hover { background: linear-gradient(180deg, #c39bff, #9a6cf9); }
+  button.ghost { padding: 7px 11px; font-size: 13px; }
+
+  .row-flex { display: flex; gap: 8px; align-items: center; }
+  .row-flex > input { flex: 1; }
+
+  .hint { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+  .hint code { font-family: var(--mono); color: #b9a8e6; }
+
+  /* ---------------- right column ---------------- */
+  .stage { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+  .viewer {
+    position: relative;
+    background:
+      linear-gradient(135deg, #12161d 25%, transparent 25%) -10px 0/20px 20px,
+      linear-gradient(225deg, #12161d 25%, transparent 25%) -10px 0/20px 20px,
+      linear-gradient(315deg, #12161d 25%, transparent 25%) 0 0/20px 20px,
+      linear-gradient(45deg, #12161d 25%, transparent 25%) 0 0/20px 20px,
+      #161b23;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    min-height: 340px;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    overflow: hidden;
+  }
+  .viewer .empty { text-align: center; color: var(--muted); font-size: 13px; }
+  .viewer .empty .big { font-size: 34px; margin-bottom: 10px; opacity: .8; }
+
+  #grid {
+    display: grid; gap: 10px; width: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+  #grid img {
+    width: 100%; aspect-ratio: 1; display: block;
+    image-rendering: pixelated;
+    border-radius: 10px;
+    border: 1px solid #2b3546;
+    background: #0b0e13;
+    cursor: zoom-in;
+    animation: pop .35s ease both;
+  }
+  @keyframes pop { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
+  #live {
+    width: min(100%, 420px); aspect-ratio: 1; display: block;
+    image-rendering: pixelated; border-radius: 12px;
+    border: 1px solid #2b3546;
+    box-shadow: 0 12px 40px rgba(0,0,0,.45);
+  }
+  .progress {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+    background: #1e2530;
+  }
+  .progress i {
+    display: block; height: 100%; width: 0;
+    background: linear-gradient(90deg, var(--accent-2), var(--accent));
+    transition: width .18s ease;
+  }
+  .overlay {
+    position: absolute; top: 12px; left: 12px;
+    display: flex; gap: 8px; align-items: center;
+  }
+  .pill {
+    font: 12px/1 var(--mono); padding: 6px 9px; border-radius: 999px;
+    background: rgba(10,13,18,.72); border: 1px solid #2b3546; color: var(--muted);
+    backdrop-filter: blur(4px);
+  }
+  .pill b { color: var(--text); }
+
+  .filmstrip { display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px; align-items: center; }
+  .filmstrip .cap { font: 11px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+  .filmstrip img {
+    height: 54px; image-rendering: pixelated; border-radius: 6px;
+    border: 1px solid #2b3546; background: #0b0e13; flex: 0 0 auto;
+    opacity: .55; transition: opacity .2s, transform .2s;
+  }
+  .filmstrip img:hover { opacity: 1; transform: scale(1.06); }
+
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stat {
+    flex: 1 1 120px; background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 9px 11px;
+  }
+  .stat .k { font: 11px/1.4 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .stat .v { font: 600 16px/1.3 var(--mono); }
+  .stat .v small { font-weight: 400; color: var(--muted); font-size: 11px; }
+
+  .caption { font-size: 13px; color: var(--muted); }
+  .caption b { color: var(--text); }
+  .caption .match { color: #b9a8e6; font-family: var(--mono); font-size: 12px; }
+
+  footer {
+    max-width: 1240px; margin: 0 auto; padding: 0 20px 40px;
+    font-size: 12px; color: var(--muted);
+  }
+  pre {
+    background: #0b0e13; border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; overflow-x: auto; font: 12px/1.6 var(--mono); color: #c8d2e0;
+  }
+  a { color: var(--accent-2); }
+  .err { color: var(--err); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>micro-<span>diffusion</span></h1>
+  <span class="badge" id="badge-model">loading…</span>
+  <span class="badge" id="badge-device">—</span>
+  <span class="spacer"></span>
+  <div id="status"><span class="dot"></span><span id="status-text">connecting</span></div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Prompt</h2>
+
+    <label class="row">
+      <div class="label"><span>say a word</span><span id="match-hint"></span></div>
+      <input id="prompt" type="text" value="a cat" autocomplete="off" spellcheck="false"
+             placeholder="cat, ship, frog…" />
+    </label>
+
+    <div class="chips" id="chips"></div>
+
+    <label class="row">
+      <div class="label"><span>steps</span><b id="steps-out">32</b></div>
+      <input id="steps" type="range" min="4" max="60" step="1" value="32" />
+    </label>
+
+    <label class="row">
+      <div class="label"><span>guidance</span><b id="guidance-out">2.5</b></div>
+      <input id="guidance" type="range" min="0" max="6" step="0.1" value="2.5" />
+    </label>
+
+    <label class="row">
+      <div class="label"><span>images</span><b id="n-out">1</b></div>
+      <input id="n" type="range" min="1" max="4" step="1" value="1" />
+    </label>
+
+    <label class="row">
+      <div class="label"><span>seed</span><span>blank = random</span></div>
+      <div class="row-flex">
+        <input id="seed" type="number" placeholder="random" />
+        <button class="ghost" id="dice" title="random seed">🎲</button>
+      </div>
+    </label>
+
+    <button class="primary" id="go">Generate</button>
+    <p class="hint">
+      The model is class-conditioned on 10 CIFAR-10 words, so any prompt is mapped
+      to the closest one (<code id="match-note">exact → synonym → fuzzy</code>).
+    </p>
+  </section>
+
+  <section class="stage">
+    <div class="viewer" id="viewer">
+      <div class="empty" id="empty">
+        <div class="big">✦</div>
+        Type a word and hit <b>Generate</b>.<br />
+        You'll watch pure noise become a 32×32 image, one DDIM step at a time.
+      </div>
+      <img id="live" alt="" style="display:none" />
+      <div id="grid" style="display:none"></div>
+      <div class="overlay" id="overlay" style="display:none">
+        <span class="pill">step <b id="pill-step">0</b>/<b id="pill-total">0</b></span>
+        <span class="pill" id="pill-class">—</span>
+      </div>
+      <div class="progress"><i id="bar"></i></div>
+    </div>
+
+    <div class="card" style="padding:10px 8px" id="strip-card">
+      <div class="filmstrip" id="strip">
+        <span class="cap">denoising →</span>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="k">latency</div><div class="v" id="s-latency">—</div></div>
+      <div class="stat"><div class="k">per image</div><div class="v" id="s-per">—</div></div>
+      <div class="stat"><div class="k">ms / step</div><div class="v" id="s-step">—</div></div>
+      <div class="stat"><div class="k">resolved class</div><div class="v" id="s-class">—</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Result</h2>
+      <p class="caption" id="caption">Nothing generated yet. The model was trained on 32×32 images; every tile is upscaled 8× with nearest-neighbour pixels.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <b>API</b> — the same model is served OpenAI-style:
+  <pre>curl -s http://localhost:8000/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"a horse in the rain","n":2,"steps":32,"guidance":2.5}' | jq '.data[0].b64_json' -r | base64 -d &gt; horse.png</pre>
+  Live denoising is a plain SSE stream: <code>GET /api/stream?prompt=cat&amp;steps=32</code>,
+  docs at <a href="/docs">/docs</a>.
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { classes: [], maxN: 4, defaults: { steps: 32, guidance: 2.5 }, es: null, busy: false };
+
+function setStatus(online, text) {
+  $("status").className = online ? "online" : "offline";
+  $("status-text").textContent = text;
+}
+
+async function init() {
+  try {
+    const health = await (await fetch("/health")).json();
+    setStatus(true, "online");
+    $("badge-model").textContent = `${health.model} · step ${health.step} · ${(health.params / 1e6).toFixed(1)}M params`;
+    $("badge-device").textContent = `${health.device.replace("cuda:0", "cuda").replace("cuda", "GPU")} · ${health.dtype} · ${health.image_size}→${health.image_size * 8}px`;
+  } catch (e) {
+    setStatus(false, "offline");
+  }
+
+  const info = await (await fetch("/api/classes")).json();
+  state.classes = info.classes;
+  state.maxN = info.max_n;
+  state.defaults = info.defaults;
+  $("n").max = info.max_n;
+
+  const chips = $("chips");
+  chips.innerHTML = "";
+  for (const c of state.classes) {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = c.name;
+    b.title = "also: " + c.synonyms.slice(0, 5).join(", ");
+    b.onclick = () => {
+      $("prompt").value = c.name;
+      syncChips();
+      go();
+    };
+    chips.appendChild(b);
+  }
+  syncChips();
+
+  // defaults from the server
+  $("steps").value = state.defaults.steps;
+  $("guidance").value = state.defaults.guidance;
+  syncLabels();
+}
+
+function syncLabels() {
+  $("steps-out").textContent = $("steps").value;
+  $("guidance-out").textContent = Number($("guidance").value).toFixed(1);
+  $("n-out").textContent = $("n").value;
+}
+
+function syncChips() {
+  const v = $("prompt").value.trim().toLowerCase();
+  for (const chip of $("chips").children) {
+    chip.classList.toggle("active", v === chip.textContent);
+  }
+}
+
+function resetViewer() {
+  $("empty").style.display = "none";
+  $("grid").style.display = "none";
+  $("grid").innerHTML = "";
+  $("live").style.display = "block";
+  $("overlay").style.display = "flex";
+  $("bar").style.width = "0%";
+  $("strip").innerHTML = '<span class="cap">denoising →</span>';
+}
+
+function showGrid(images, cls) {
+  $("live").style.display = "none";
+  $("overlay").style.display = "none";
+  const grid = $("grid");
+  grid.style.display = "grid";
+  grid.innerHTML = "";
+  grid.style.gridTemplateColumns = images.length === 1 ? "1fr" : "";
+  for (const im of images) {
+    const img = document.createElement("img");
+    img.src = im.url;
+    img.alt = cls;
+    img.title = "click to open full size";
+    img.style.maxWidth = images.length === 1 ? "420px" : "";
+    img.style.margin = images.length === 1 ? "0 auto" : "";
+    img.onclick = () => window.open(im.url, "_blank");
+    grid.appendChild(img);
+  }
+}
+
+function go() {
+  if (state.busy) return;
+  const prompt = $("prompt").value.trim() || "cat";
+  const steps = Number($("steps").value);
+  const guidance = Number($("guidance").value);
+  const n = Number($("n").value);
+  const seedRaw = $("seed").value.trim();
+  const seed = seedRaw === "" ? "" : String(Math.trunc(Number(seedRaw)));
+
+  const params = new URLSearchParams({ prompt, n, steps, guidance });
+  if (seed !== "") params.set("seed", seed);
+
+  state.busy = true;
+  $("go").disabled = true;
+  $("go").textContent = "Generating…";
+  resetViewer();
+  $("s-class").textContent = "…";
+  $("bar").style.width = "2%";
+
+  if (state.es) state.es.close();
+  const t0 = performance.now();
+  const es = new EventSource("/api/stream?" + params.toString());
+  state.es = es;
+
+  es.onmessage = (ev) => {
+    if (ev.data === "[DONE]") return;
+    const msg = JSON.parse(ev.data);
+
+    if (msg.event === "start") {
+      $("pill-class").textContent = msg.class;
+      $("match-hint").textContent = msg.match;
+      $("live").alt = msg.class;
+    } else if (msg.event === "frame") {
+      $("live").src = msg.image;
+      $("pill-step").textContent = msg.i;
+      $("pill-total").textContent = msg.total;
+      $("bar").style.width = Math.round((msg.i / msg.total) * 100) + "%";
+      const thumb = document.createElement("img");
+      thumb.src = msg.image;
+      thumb.title = `step ${msg.i}/${msg.total}`;
+      $("strip").appendChild(thumb);
+      $("strip").scrollLeft = $("strip").scrollWidth;
+    } else if (msg.event === "done") {
+      finish();
+      showGrid(msg.images, msg.class);
+      $("bar").style.width = "100%";
+      const ms = msg.seconds * 1000;
+      $("s-latency").innerHTML = `${(ms / 1000).toFixed(2)}<small> s</small>`;
+      $("s-per").innerHTML = `${(ms / msg.images.length / 1000).toFixed(2)}<small> s/img</small>`;
+      $("s-step").innerHTML = `${(ms / msg.steps).toFixed(0)}<small> ms</small>`;
+      $("s-class").textContent = msg.class;
+      $("caption").innerHTML =
+        `Prompt <b>“${escapeHtml(msg.prompt)}”</b> → class <b>${msg.class}</b> ` +
+        `<span class="match">(${msg.match})</span> · ${msg.images.length} × 32×32 · ` +
+        `${msg.steps} DDIM steps · cfg ${msg.guidance} · seed ${msg.seed} · ` +
+        `network eval on the GPU took ${msg.seconds.toFixed(2)} s.`;
+    } else if (msg.event === "error") {
+      finish();
+      $("empty").style.display = "block";
+      $("empty").innerHTML = `<div class="big err">⚠</div><div class="err">${escapeHtml(msg.message)}</div>`;
+      $("live").style.display = "none";
+    }
+  };
+
+  es.onerror = () => {
+    // EventSource retries on its own after a clean close; only report a real failure.
+    if (state.busy) {
+      finish();
+      $("empty").style.display = "block";
+      $("empty").innerHTML = `<div class="big err">⚠</div><div class="err">connection lost</div>`;
+      $("live").style.display = "none";
+    }
+  };
+
+  function finish() {
+    state.busy = false;
+    es.close();
+    if (state.es === es) state.es = null;
+    $("go").disabled = false;
+    $("go").textContent = "Generate";
+  }
+  window.__finish = finish;
+  window.__t0 = t0;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+$("go").onclick = go;
+$("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+$("prompt").addEventListener("input", syncChips);
+$("dice").onclick = () => { $("seed").value = Math.floor(Math.random() * 2147483647); };
+for (const id of ["steps", "guidance", "n"]) $(id).addEventListener("input", syncLabels);
+
+init();
+</script>
+</body>
+</html>

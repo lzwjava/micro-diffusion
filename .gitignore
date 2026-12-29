@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+
+# training artifacts
+data/
+samples/
+checkpoints/
+*.pt
+bench.json
+
+# local secrets / machine-specific scripts
+server.sh
