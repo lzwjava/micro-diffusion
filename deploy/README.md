@@ -128,6 +128,16 @@ supervisorctl restart cloudflared-diffusion
 The tunnel's metrics endpoint is `127.0.0.1:20255` — **not** 20254, which the
 whisper tunnel already owns on this box.
 
+## 3. Keep the tunnel alive
+
+The box already runs a `cloudflared` watchdog for its other named tunnels; add
+this app to it so a frozen QUIC connection is bounced automatically:
+
+```bash
+PROGS="... cloudflared-diffusion"          # in /opt/supervisor-scripts/cloudflared-watchdog.sh
+    cloudflared-diffusion) echo 20255 ;;   # metrics port from the tunnel script
+```
+
 ## Notes on serving
 
 * **Payload beats compute on a slow edge.** Denoising frames are 128 px previews
