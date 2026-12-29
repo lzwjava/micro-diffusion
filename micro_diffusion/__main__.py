@@ -43,6 +43,7 @@ def _engine_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--seed", type=int, default=d.seed)
     p.add_argument("--served-model-name", type=str, default=d.served_model_name)
     p.add_argument("--no-warmup", action="store_true")
+    p.add_argument("--no-reload", action="store_true")
 
 
 def main() -> None:
@@ -78,6 +79,7 @@ def main() -> None:
     eargs = EngineArgs(**{k.replace("-", "_"): v for k, v in vars(args).items()
                           if k.replace("-", "_") in {f.name for f in fields(EngineArgs)}})
     eargs.warmup = not args.no_warmup
+    eargs.reload = not args.no_reload
     eargs.host = getattr(args, "host", eargs.host)
     eargs.port = getattr(args, "port", eargs.port)
 

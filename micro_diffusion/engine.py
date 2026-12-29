@@ -68,6 +68,7 @@ class DiffusionEngine:
         self.params = 0
         self.runs = 0
         self.images_generated = 0
+        self._ckpt_sig: tuple[int, int] | None = None
 
     def _pick_dtype(self) -> torch.dtype:
         if self.args.dtype == "float32" or self.device.type != "cuda":
@@ -81,6 +82,8 @@ class DiffusionEngine:
             raise FileNotFoundError(
                 f"checkpoint not found: {ckpt_path} — train one first: python -m micro_diffusion train"
             )
+        st = ckpt_path.stat()
+        self._ckpt_sig = (st.st_mtime_ns, st.st_size)
         ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         self.model_cfg = model_config_from_dict(ckpt.get("model_cfg", {}))
         self.diffusion_cfg = DiffusionConfig(**ckpt.get("diffusion_cfg", {}))
@@ -103,6 +106,31 @@ class DiffusionEngine:
             t0 = time.time()
             self.generate("warmup", n=1, steps=4, guidance=1.0, seed=0)
             print(f"warmup done in {time.time() - t0:.2f}s")
+
+    def _maybe_reload(self) -> None:
+        """Pick up a checkpoint that training rewrote underneath us (cheap stat)."""
+        if not self.args.reload or self.model is None:
+            return
+        path = Path(self.args.checkpoint)
+        try:
+            st = path.stat()
+        except FileNotFoundError:
+            return
+        sig = (st.st_mtime_ns, st.st_size)
+        if sig == self._ckpt_sig:
+            return
+        self._ckpt_sig = sig
+        try:
+            ckpt = torch.load(path, map_location="cpu", weights_only=False)
+            model = UNet(model_config_from_dict(ckpt.get("model_cfg", {})))
+            model.load_state_dict(ckpt["model"], strict=True)
+        except Exception as exc:  # partially-written file, shape change, …
+            print(f"checkpoint reload skipped: {type(exc).__name__}: {exc}")
+            return
+        self.model = model.to(self.device).eval()
+        self.checkpoint_step = int(ckpt.get("step", 0))
+        self.params = count_params(self.model)
+        print(f"hot-reloaded checkpoint @ step {self.checkpoint_step}", flush=True)
 
     @property
     def ready(self) -> bool:
@@ -160,10 +188,12 @@ class DiffusionEngine:
         with self.lock, torch.no_grad(), torch.autocast(
             "cuda", dtype=self.dtype, enabled=self.device.type == "cuda"
         ):
+            self._maybe_reload()
             out = self.diffusion.sample(
                 self.model, y, steps=steps, guidance=guidance, seed=seed, on_step=_on_step
             )
-            torch.cuda.synchronize() if self.device.type == "cuda" else None
+            if self.device.type == "cuda":
+                torch.cuda.synchronize()
             native = to_uint8(out.float().cpu().numpy().transpose(0, 2, 3, 1))
 
         images = []

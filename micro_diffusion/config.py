@@ -65,6 +65,7 @@ class EngineArgs:
     host: str = "127.0.0.1"
     port: int = 8000
     warmup: bool = True
+    reload: bool = True  # hot-reload the checkpoint when training overwrites it
 
     @property
     def as_dict(self) -> dict:
