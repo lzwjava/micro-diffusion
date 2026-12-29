@@ -41,7 +41,7 @@ type "a horse in the rain"
   API reports which rule fired.
 - **No-dependency extras** — CIFAR-10 is parsed from the raw tarball with numpy,
   PNGs are encoded by hand (`zlib` + CRC chunks), so the only real dependency is
-  torch.
+  torch. Display tiles are upscaled server-side (`--upscale bilinear|nearest`).
 - **OpenAI-compatible API** — `POST /v1/images/generations`
   (`b64_json` / `url`), plus `/api/generate` and an SSE `/api/stream`.
 - **Hot reload** — the server stats the checkpoint before every generation and
@@ -63,6 +63,7 @@ micro_diffusion/
   web/index.html  single-file UI (no build step, no deps)
   __main__.py     CLI: train / sample / serve
 bench.py          throughput + latency sweep
+tests/            CPU-only smoke tests (python tests/test_smoke.py)
 deploy/           supervisor units + Cloudflare tunnel for a GPU box
 ```
 
@@ -120,8 +121,8 @@ python bench.py --checkpoint checkpoints/cifar10.pt --batches 1,2,4 --steps 16,3
 ## Scope / simplifications vs. Stable Diffusion
 
 - **Pixel space, 32×32** — no VAE, no latent diffusion, no 512px. Generating at
-  32×32 keeps a full training run on one consumer card; the UI upscales ×8 with
-  nearest-neighbour pixels instead of lying with a blur.
+  32×32 keeps a full training run on one consumer card. The UI upscales ×8 for
+  display — bilinear by default, with `--upscale nearest` if you prefer honest pixels.
 - **Ten classes, not free text** — the "text encoder" is a keyword table. A real
   SDK uses CLIP/T5 embeddings; here the conditioning is one embedding row per
   class, which is what makes the model trainable in an hour.
@@ -141,7 +142,8 @@ python bench.py --checkpoint checkpoints/cifar10.pt --batches 1,2,4 --steps 16,3
 | `--default-steps` | DDIM steps when the request omits `steps` (32) |
 | `--default-guidance` | CFG weight when the request omits `guidance` (2.5) |
 | `--max-batch` | cap on images per request (4; each costs 2 UNet passes with CFG) |
-| `--scale` | nearest-neighbour upscale factor for display PNGs (8 → 256px) |
+| `--scale` | display upscale factor (8 → 256px) |
+| `--upscale` | `bilinear` (soft, default) or `nearest` (crisp pixels) |
 | `--dtype` | `auto` → fp16 on CUDA (Pascal has no bf16), fp32 on CPU |
 | `--no-reload` | disable hot-reloading the checkpoint while training writes it |
 | `--base-channels` | UNet width (64 → 6.8M params, 96 → 15.3M) |

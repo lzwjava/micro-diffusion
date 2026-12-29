@@ -40,6 +40,7 @@ def _engine_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--default-guidance", type=float, default=d.default_guidance)
     p.add_argument("--max-batch", type=int, default=d.max_batch)
     p.add_argument("--scale", type=int, default=d.scale)
+    p.add_argument("--upscale", type=str, default=d.upscale, choices=["bilinear", "nearest"])
     p.add_argument("--seed", type=int, default=d.seed)
     p.add_argument("--served-model-name", type=str, default=d.served_model_name)
     p.add_argument("--no-warmup", action="store_true")

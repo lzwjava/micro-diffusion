@@ -163,7 +163,6 @@
   }
   #grid img {
     width: 100%; aspect-ratio: 1; display: block;
-    image-rendering: pixelated;
     border-radius: 10px;
     border: 1px solid #2b3546;
     background: #0b0e13;
@@ -174,7 +173,7 @@
 
   #live {
     width: min(100%, 420px); aspect-ratio: 1; display: block;
-    image-rendering: pixelated; border-radius: 12px;
+    border-radius: 12px;
     border: 1px solid #2b3546;
     box-shadow: 0 12px 40px rgba(0,0,0,.45);
   }
@@ -201,7 +200,7 @@
   .filmstrip { display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px; align-items: center; }
   .filmstrip .cap { font: 11px/1 var(--mono); color: var(--muted); white-space: nowrap; }
   .filmstrip img {
-    height: 54px; image-rendering: pixelated; border-radius: 6px;
+    height: 54px; border-radius: 6px;
     border: 1px solid #2b3546; background: #0b0e13; flex: 0 0 auto;
     opacity: .55; transition: opacity .2s, transform .2s;
   }
@@ -315,7 +314,7 @@
 
     <div class="card">
       <h2>Result</h2>
-      <p class="caption" id="caption">Nothing generated yet. The model was trained on 32×32 images; every tile is upscaled 8× with nearest-neighbour pixels.</p>
+      <p class="caption" id="caption">Nothing generated yet. The model denoises 32×32 pixels; tiles are upscaled server-side for display.</p>
     </div>
   </section>
 </main>
@@ -357,6 +356,8 @@ async function init() {
   state.classes = info.classes;
   state.maxN = info.max_n;
   state.defaults = info.defaults;
+  state.scale = info.scale;
+  state.upscale = info.upscale;
   $("n").max = info.max_n;
 
   const chips = $("chips");
@@ -477,6 +478,7 @@ function go() {
         `Prompt <b>“${escapeHtml(msg.prompt)}”</b> → class <b>${msg.class}</b> ` +
         `<span class="match">(${msg.match})</span> · ${msg.images.length} × 32×32 · ` +
         `${msg.steps} DDIM steps · cfg ${msg.guidance} · seed ${msg.seed} · ` +
+        `${(state.scale * 32)}px ${state.upscale} upscale from 32×32 · ` +
         `network eval on the GPU took ${msg.seconds.toFixed(2)} s.`;
     } else if (msg.event === "error") {
       finish();

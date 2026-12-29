@@ -20,7 +20,7 @@ import torch
 from .config import DiffusionConfig, EngineArgs, ModelConfig, model_config_from_dict
 from .data import CLASSES
 from .diffusion import GaussianDiffusion
-from .png import encode_png, grid, to_uint8, upscale
+from .png import encode_png, grid, resize, to_uint8
 from .text import resolve
 from .unet import UNet, count_params
 
@@ -179,7 +179,7 @@ class DiffusionEngine:
             if not on_frame or not frame_every or (i + 1) % frame_every != 0 and i + 1 != total:
                 return
             tiles = [
-                upscale(to_uint8(im), max(1, self.args.scale // 2))
+                resize(to_uint8(im), max(1, self.args.scale // 2), self.args.upscale)
                 for im in x0_hat.float().cpu().numpy().transpose(0, 2, 3, 1)
             ]
             on_frame(i + 1, total, encode_png(grid(tiles), level=3))
@@ -202,7 +202,7 @@ class DiffusionEngine:
             images.append(
                 GeneratedImage(
                     image_id=image_id,
-                    png=encode_png(upscale(im, self.args.scale)),
+                    png=encode_png(resize(im, self.args.scale, self.args.upscale)),
                     native=im,
                     seed=seed,
                     steps=steps,

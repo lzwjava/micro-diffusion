@@ -43,9 +43,22 @@ def to_uint8(images: np.ndarray) -> np.ndarray:
 
 
 def upscale(rgb: np.ndarray, factor: int) -> np.ndarray:
+    """Nearest-neighbour (crisp pixels) upscale."""
     if factor <= 1:
         return rgb
     return np.repeat(np.repeat(rgb, factor, axis=0), factor, axis=1)
+
+
+def resize(rgb: np.ndarray, factor: int, mode: str = "nearest") -> np.ndarray:
+    """Upscale ``[H,W,3]`` uint8 by ``factor`` — 'nearest' (pixels) or 'bilinear' (soft)."""
+    if factor <= 1 or mode == "nearest":
+        return upscale(rgb, factor)
+    import torch
+    from torch.nn import functional as F
+
+    t = torch.from_numpy(rgb).permute(2, 0, 1).float()[None] / 255.0
+    t = F.interpolate(t, scale_factor=factor, mode=mode, align_corners=False)
+    return (t[0].permute(1, 2, 0).clamp(0, 1).numpy() * 255.0 + 0.5).astype(np.uint8)
 
 
 def grid(tiles: list[np.ndarray], pad: int = 2, pad_value: int = 18, cols: int | None = None) -> np.ndarray:

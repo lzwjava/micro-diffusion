@@ -59,7 +59,8 @@ class EngineArgs:
     default_steps: int = 32
     default_guidance: float = 2.5
     max_batch: int = 4
-    scale: int = 8  # nearest-neighbour upscale for display (32px -> 256px)
+    scale: int = 8  # upscale factor for display (32px -> 256px)
+    upscale: str = "bilinear"  # "bilinear" (soft) or "nearest" (crisp pixels)
     seed: int | None = None
     served_model_name: str = "micro-diffusion-cifar10"
     host: str = "127.0.0.1"

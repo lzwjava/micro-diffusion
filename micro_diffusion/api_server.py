@@ -138,6 +138,7 @@ def create_app(args: EngineArgs) -> FastAPI:
             "defaults": {"steps": args.default_steps, "guidance": args.default_guidance, "n": 1},
             "max_n": args.max_batch,
             "scale": args.scale,
+            "upscale": args.upscale,
             "classes": classes_payload(),
         }
 
