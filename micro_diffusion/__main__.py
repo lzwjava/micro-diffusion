@@ -92,7 +92,7 @@ def main() -> None:
         from pathlib import Path
 
         from .engine import DiffusionEngine
-        from .png import encode_png, grid
+        from .png import encode_png, grid, resize
 
         eng = DiffusionEngine(eargs)
         eng.load()
@@ -101,10 +101,8 @@ def main() -> None:
                            seed=args.seed, emit_frames=False)
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        if len(res.images) == 1:
-            out.write_bytes(res.images[0].png)
-        else:
-            out.write_bytes(encode_png(grid([im.native for im in res.images], pad=0)))
+        tiles = [resize(im.native, eargs.scale, eargs.upscale) for im in res.images]
+        out.write_bytes(encode_png(tiles[0] if len(tiles) == 1 else grid(tiles, pad=0)))
         print(f"{res.prompt!r} -> {res.class_name} ({res.match}) | {args.n} img in {time.time()-t0:.2f}s -> {out}")
 
 

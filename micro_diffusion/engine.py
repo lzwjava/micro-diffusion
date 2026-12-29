@@ -128,8 +128,13 @@ class DiffusionEngine:
             print(f"checkpoint reload skipped: {type(exc).__name__}: {exc}")
             return
         self.model = model.to(self.device).eval()
+        self.model_cfg = model.cfg
         self.checkpoint_step = int(ckpt.get("step", 0))
         self.params = count_params(self.model)
+        dcfg = DiffusionConfig(**ckpt.get("diffusion_cfg", {}))
+        if dcfg != self.diffusion_cfg:
+            self.diffusion_cfg = dcfg
+            self.diffusion = GaussianDiffusion(dcfg, device=self.device)
         print(f"hot-reloaded checkpoint @ step {self.checkpoint_step}", flush=True)
 
     @property

@@ -20,12 +20,13 @@ utils=/opt/supervisor-scripts/utils
 PORT="${MICRO_DIFFUSION_PORT:-10202}"
 URL_FILE="${MICRO_DIFFUSION_URL_FILE:-/var/log/micro-diffusion/tunnel-url.txt}"
 mkdir -p "$(dirname "$URL_FILE")"
+# 20255, not 20254: the whisper tunnel already owns 20254 on this box.
 
 if [ -f /etc/cloudflared/diffusion.token ]; then
   echo "cloudflared: named tunnel -> localhost:${PORT} (diffusion.lzwjava.com)"
   exec /opt/instance-tools/bin/cloudflared tunnel \
     --no-autoupdate \
-    --metrics 127.0.0.1:20254 \
+    --metrics 127.0.0.1:20255 \
     run --token "$(cat /etc/cloudflared/diffusion.token)"
 fi
 
@@ -33,7 +34,7 @@ echo "cloudflared: quick tunnel -> localhost:${PORT} (ephemeral URL)"
 while true; do
   /opt/instance-tools/bin/cloudflared tunnel \
     --no-autoupdate \
-    --metrics 127.0.0.1:20254 \
+    --metrics 127.0.0.1:20255 \
     --url "http://127.0.0.1:${PORT}" 2>&1 |
     while IFS= read -r line; do
       echo "$line"
