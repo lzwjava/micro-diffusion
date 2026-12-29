@@ -17,19 +17,38 @@ python -m micro_diffusion.train --help
 Torchvision is deliberately not used: `micro_diffusion/data.py` parses the raw
 CIFAR-10 tarball with `numpy`, so the only heavy dependency is torch.
 
-## 1. Train (one-off, ~30 min on a 1080)
+## 1. Train (one-off, ~85 min on a 1080)
 
 ```bash
 export DATA_ROOT=/workspace/micro-diffusion/data
 python -m micro_diffusion train \
   --data-root "$DATA_ROOT" \
-  --epochs 40 --batch-size 128 \
-  --out checkpoints/cifar10.pt \
-  --sample-dir samples
+  --base-channels 64 --num-workers 6 --no-amp \
+  --batch-size 64 --epochs 40 \
+  --log-every 100 --save-every 2000 --sample-every 2000 \
+  --out checkpoints/cifar10.pt --sample-dir samples
 ```
 
-`checkpoints/cifar10.pt` (~16 MB, EMA weights + model shape + schedule) is the
-only artifact the server needs. Preview sheets land in `samples/`.
+That is the exact run behind the reference checkpoint: 31 240 steps at
+~5.9 steps/s (0.17 s/step), final ε-MSE 0.054. `--batch-size 128` does not fit:
+this card has ~3.3 GB spare while the other model servers are loaded, and
+`--base-channels 96` (15.3M params) needs even more, so 64/64 is the sweet spot.
+fp32 is *faster* than fp16 autocast on Pascal for this model (fewer casts), hence
+`--no-amp`.
+
+On a host where cs.toronto.edu is slow, build the dataset cache from the
+Hugging Face parquet once instead:
+
+```bash
+curl -sL -o /tmp/cifar10.parquet "https://huggingface.co/datasets/uoft-cs/cifar10/resolve/main/plain_text/train-00000-of-00001.parquet"
+uv pip install pyarrow pillow
+python -c "from micro_diffusion.data import cache_from_parquet; cache_from_parquet('/tmp/cifar10.parquet', 'data')"
+```
+
+`checkpoints/cifar10.pt` (~54 MB: EMA + raw weights, model shape, schedule, step)
+is the only artifact the server needs. Progress preview sheets (`samples/step_*.png`)
+are written every `--sample-every` steps; checkpoints every `--save-every` steps,
+so the server can hot-reload them while training is still running.
 
 ## 2. Serve
 
@@ -108,6 +127,20 @@ supervisorctl restart cloudflared-diffusion
 
 The tunnel's metrics endpoint is `127.0.0.1:20255` — **not** 20254, which the
 whisper tunnel already owns on this box.
+
+## Notes on serving
+
+* **Payload beats compute on a slow edge.** Denoising frames are 128 px previews
+  (~5 KB), the SSE `done` event carries image URLs rather than base64, and the
+  default `--upscale nearest` produces ~10 KB PNGs instead of ~130 KB bilinear
+  ones. The UI checkbox flips a request to `upscale=bilinear` when the link can
+  take it.
+* **One generation at a time, but never a dead queue.** Requests wait up to
+  `--queue-timeout` (45 s) for the GPU slot and get a `503` instead of hanging;
+  a client that disconnects mid-stream sets a flag that stops the sampler at the
+  next step (`ClientGone`) instead of burning the card for nobody.
+* **Supervisor owns the process.** `supervisorctl restart microdiffusion` reloads
+  code; checkpoints are hot-reloaded without a restart (`--no-reload` to disable).
 
 ## Notes on the 8 GB card
 

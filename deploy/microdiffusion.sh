@@ -42,5 +42,5 @@ exec "$VENV/bin/python" -m micro_diffusion serve \
   --default-guidance 2.5 \
   --max-batch 4 \
   --scale 8 \
-  --upscale bilinear \
+  --upscale nearest \
   --served-model-name micro-diffusion-cifar10

@@ -45,6 +45,7 @@ def _engine_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--served-model-name", type=str, default=d.served_model_name)
     p.add_argument("--no-warmup", action="store_true")
     p.add_argument("--no-reload", action="store_true")
+    p.add_argument("--queue-timeout", type=float, default=d.queue_timeout)
 
 
 def main() -> None:

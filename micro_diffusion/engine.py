@@ -37,6 +37,14 @@ class GeneratedImage:
     class_name: str
 
 
+class EngineBusy(RuntimeError):
+    """Queued behind another generation for longer than ``queue_timeout``."""
+
+
+class ClientGone(RuntimeError):
+    """The streaming client disconnected; stop burning GPU on its request."""
+
+
 @dataclass
 class GenerationResult:
     prompt: str
@@ -49,6 +57,7 @@ class GenerationResult:
     guidance: float
     frames: int = 0
     seed: int = 0
+    upscale: str = "nearest"
 
 
 class DiffusionEngine:
@@ -165,6 +174,8 @@ class DiffusionEngine:
         seed: int | None = None,
         on_frame: Callable[[int, int, bytes], None] | None = None,
         emit_frames: bool = True,
+        should_stop: Callable[[], bool] | None = None,
+        upscale: str | None = None,
     ) -> GenerationResult:
         assert self.model is not None and self.diffusion is not None, "call load() first"
         n = max(1, min(int(n), self.args.max_batch))
@@ -176,30 +187,41 @@ class DiffusionEngine:
         class_id, class_name, match = resolve(prompt)
         y = torch.full((n,), class_id, device=self.device, dtype=torch.long)
         frame_every = max(1, steps // 8) if emit_frames else 0
+        frame_scale = max(1, min(4, self.args.scale))  # frames are previews: keep them tiny
+        render_mode = upscale or self.args.upscale
         frame_count = 0
         start = time.time()
 
         def _on_step(i: int, total: int, x0_hat: torch.Tensor) -> None:
             nonlocal frame_count
+            if should_stop is not None and should_stop():
+                raise ClientGone("client disconnected")
             if not on_frame or not frame_every or (i + 1) % frame_every != 0 and i + 1 != total:
                 return
             tiles = [
-                resize(to_uint8(im), max(1, self.args.scale // 2), self.args.upscale)
+                resize(to_uint8(im), frame_scale, "nearest")
                 for im in x0_hat.float().cpu().numpy().transpose(0, 2, 3, 1)
             ]
             on_frame(i + 1, total, encode_png(grid(tiles), level=3))
             frame_count += 1
 
-        with self.lock, torch.no_grad(), torch.autocast(
-            "cuda", dtype=self.dtype, enabled=self.device.type == "cuda"
-        ):
-            self._maybe_reload()
-            out = self.diffusion.sample(
-                self.model, y, steps=steps, guidance=guidance, seed=seed, on_step=_on_step
-            )
-            if self.device.type == "cuda":
-                torch.cuda.synchronize()
-            native = to_uint8(out.float().cpu().numpy().transpose(0, 2, 3, 1))
+        # one request owns the GPU at a time; a wedged request can never hang the
+        # queue forever, the waiter gives up instead
+        if not self.lock.acquire(timeout=self.args.queue_timeout):
+            raise EngineBusy(f"GPU busy: waited {self.args.queue_timeout:.0f}s behind another generation")
+        try:
+            with torch.no_grad(), torch.autocast(
+                "cuda", dtype=self.dtype, enabled=self.device.type == "cuda"
+            ):
+                self._maybe_reload()
+                out = self.diffusion.sample(
+                    self.model, y, steps=steps, guidance=guidance, seed=seed, on_step=_on_step
+                )
+                if self.device.type == "cuda":
+                    torch.cuda.synchronize()
+                native = to_uint8(out.float().cpu().numpy().transpose(0, 2, 3, 1))
+        finally:
+            self.lock.release()
 
         images = []
         for im in native:
@@ -207,7 +229,7 @@ class DiffusionEngine:
             images.append(
                 GeneratedImage(
                     image_id=image_id,
-                    png=encode_png(resize(im, self.args.scale, self.args.upscale)),
+                    png=encode_png(resize(im, self.args.scale, render_mode)),
                     native=im,
                     seed=seed,
                     steps=steps,
@@ -218,7 +240,7 @@ class DiffusionEngine:
             )
         self.runs += 1
         self.images_generated += n
-        return GenerationResult(
+        result = GenerationResult(
             prompt=prompt,
             class_id=class_id,
             class_name=class_name,
@@ -229,4 +251,11 @@ class DiffusionEngine:
             guidance=guidance,
             frames=frame_count,
             seed=seed,
+            upscale=render_mode,
         )
+        print(
+            f"generated {n}x {class_name} ({match}) in {result.seconds:.2f}s "
+            f"[{steps} steps, cfg {guidance:g}, seed {seed}]",
+            flush=True,
+        )
+        return result

@@ -60,13 +60,14 @@ class EngineArgs:
     default_guidance: float = 2.5
     max_batch: int = 4
     scale: int = 8  # upscale factor for display (32px -> 256px)
-    upscale: str = "bilinear"  # "bilinear" (soft) or "nearest" (crisp pixels)
+    upscale: str = "nearest"  # "nearest" (~10 KB/image) or "bilinear" (smooth, ~130 KB)
     seed: int | None = None
     served_model_name: str = "micro-diffusion-cifar10"
     host: str = "127.0.0.1"
     port: int = 8000
     warmup: bool = True
     reload: bool = True  # hot-reload the checkpoint when training overwrites it
+    queue_timeout: float = 45.0  # seconds to wait for the single GPU slot before 503
 
     @property
     def as_dict(self) -> dict:

@@ -170,12 +170,13 @@ def train(cfg: TrainConfig) -> Path:
                 save_checkpoint(cfg.out, model, ema, mcfg, dcfg, step)
                 print(f"checkpoint @ step {step} -> {cfg.out}", flush=True)
 
-    out = save_checkpoint(cfg.out, model, ema, mcfg, dcfg, step)
+    out = Path(cfg.out)
+    save_checkpoint(out, model, ema, mcfg, dcfg, step)
     print(f"saved {out}")
-    _preview_final = copy.deepcopy(model)
-    ema.copy_to(_preview_final)
-    _preview(_preview_final, diffusion, device, Path(cfg.sample_dir), step)
-    return Path(cfg.out)
+    final_model = copy.deepcopy(model)
+    ema.copy_to(final_model)
+    _preview(final_model, diffusion, device, Path(cfg.sample_dir), step)
+    return out
 
 
 if __name__ == "__main__":  # pragma: no cover

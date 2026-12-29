@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>micro-diffusion</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23a371f7'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%230e1116'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #0e1116;
@@ -129,6 +130,9 @@
   button.primary:hover { background: linear-gradient(180deg, #c39bff, #9a6cf9); }
   button.ghost { padding: 7px 11px; font-size: 13px; }
 
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .check input { accent-color: var(--accent); width: 15px; height: 15px; }
+  .check em { font-style: normal; opacity: .7; }
   .row-flex { display: flex; gap: 8px; align-items: center; }
   .row-flex > input { flex: 1; }
 
@@ -200,7 +204,7 @@
   .filmstrip { display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px; align-items: center; }
   .filmstrip .cap { font: 11px/1 var(--mono); color: var(--muted); white-space: nowrap; }
   .filmstrip img {
-    height: 54px; border-radius: 6px;
+    height: 54px; border-radius: 6px; image-rendering: pixelated;
     border: 1px solid #2b3546; background: #0b0e13; flex: 0 0 auto;
     opacity: .55; transition: opacity .2s, transform .2s;
   }
@@ -266,6 +270,11 @@
     <label class="row">
       <div class="label"><span>images</span><b id="n-out">1</b></div>
       <input id="n" type="range" min="1" max="4" step="1" value="1" />
+    </label>
+
+    <label class="row check">
+      <input id="smooth" type="checkbox" />
+      <span>smooth upscale <em>— nicer, ~12× bigger downloads</em></span>
     </label>
 
     <label class="row">
@@ -358,6 +367,7 @@ async function init() {
   state.defaults = info.defaults;
   state.scale = info.scale;
   state.upscale = info.upscale;
+  $("smooth").checked = info.upscale === "bilinear";
   $("n").max = info.max_n;
 
   const chips = $("chips");
@@ -405,7 +415,7 @@ function resetViewer() {
   $("strip").innerHTML = '<span class="cap">denoising →</span>';
 }
 
-function showGrid(images, cls) {
+function showGrid(images, cls, upscale) {
   $("live").style.display = "none";
   $("overlay").style.display = "none";
   const grid = $("grid");
@@ -419,6 +429,7 @@ function showGrid(images, cls) {
     img.title = "click to open full size";
     img.style.maxWidth = images.length === 1 ? "420px" : "";
     img.style.margin = images.length === 1 ? "0 auto" : "";
+    img.style.imageRendering = upscale === "nearest" ? "pixelated" : "auto";
     img.onclick = () => window.open(im.url, "_blank");
     grid.appendChild(img);
   }
@@ -435,6 +446,7 @@ function go() {
 
   const params = new URLSearchParams({ prompt, n, steps, guidance });
   if (seed !== "") params.set("seed", seed);
+  params.set("upscale", $("smooth").checked ? "bilinear" : "nearest");
 
   state.busy = true;
   $("go").disabled = true;
@@ -453,7 +465,7 @@ function go() {
 
     if (msg.event === "start") {
       $("pill-class").textContent = msg.class;
-      $("match-hint").textContent = msg.match;
+      $("match-hint").textContent = "matched: " + msg.match;
       $("live").alt = msg.class;
     } else if (msg.event === "frame") {
       $("live").src = msg.image;
@@ -467,7 +479,7 @@ function go() {
       $("strip").scrollLeft = $("strip").scrollWidth;
     } else if (msg.event === "done") {
       finish();
-      showGrid(msg.images, msg.class);
+      showGrid(msg.images, msg.class, msg.upscale);
       $("bar").style.width = "100%";
       const ms = msg.seconds * 1000;
       $("s-latency").innerHTML = `${(ms / 1000).toFixed(2)}<small> s</small>`;
@@ -478,7 +490,7 @@ function go() {
         `Prompt <b>“${escapeHtml(msg.prompt)}”</b> → class <b>${msg.class}</b> ` +
         `<span class="match">(${msg.match})</span> · ${msg.images.length} × 32×32 · ` +
         `${msg.steps} DDIM steps · cfg ${msg.guidance} · seed ${msg.seed} · ` +
-        `${(state.scale * 32)}px ${state.upscale} upscale from 32×32 · ` +
+        `${state.scale * 32}px ${msg.upscale} upscale · ` +
         `network eval on the GPU took ${msg.seconds.toFixed(2)} s.`;
     } else if (msg.event === "error") {
       finish();

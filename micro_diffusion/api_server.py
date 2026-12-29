@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -27,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from .config import EngineArgs
 from .data import CLASSES
-from .engine import DiffusionEngine, GenerationResult
+from .engine import ClientGone, DiffusionEngine, EngineBusy, GenerationResult
 from .text import classes_payload, resolve
 
 _WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -41,6 +42,7 @@ class GenerateRequest(BaseModel):
     steps: Optional[int] = None
     guidance: Optional[float] = None
     seed: Optional[int] = None
+    upscale: Optional[Literal["nearest", "bilinear"]] = None
 
 
 class ImagesRequest(BaseModel):
@@ -85,7 +87,7 @@ def _b64(png: bytes) -> str:
     return base64.b64encode(png).decode("ascii")
 
 
-def _result_payload(res: GenerationResult) -> dict[str, Any]:
+def _result_payload(res: GenerationResult, include_b64: bool = True) -> dict[str, Any]:
     return {
         "prompt": res.prompt,
         "class": res.class_name,
@@ -95,11 +97,12 @@ def _result_payload(res: GenerationResult) -> dict[str, Any]:
         "guidance": res.guidance,
         "seed": res.seed,
         "seconds": round(res.seconds, 3),
+        "upscale": res.upscale,
         "images": [
             {
                 "id": im.image_id,
                 "url": f"/images/{im.image_id}.png",
-                "b64": _b64(im.png),
+                **({"b64": _b64(im.png)} if include_b64 else {}),
                 "seed": im.seed,
                 "class": im.class_name,
             }
@@ -153,12 +156,16 @@ def create_app(args: EngineArgs) -> FastAPI:
     @app.post("/api/generate")
     async def generate(req: GenerateRequest):
         loop = asyncio.get_running_loop()
-        res = await loop.run_in_executor(
-            None,
-            lambda: engine.generate(
-                req.prompt, n=req.n, steps=req.steps, guidance=req.guidance, seed=req.seed, emit_frames=False
-            ),
-        )
+        try:
+            res = await loop.run_in_executor(
+                None,
+                lambda: engine.generate(
+                    req.prompt, n=req.n, steps=req.steps, guidance=req.guidance, seed=req.seed,
+                    emit_frames=False, upscale=req.upscale,
+                ),
+            )
+        except EngineBusy as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
         for im in res.images:
             store.put(im.image_id, im.png)
         return JSONResponse(_result_payload(res))
@@ -171,12 +178,22 @@ def create_app(args: EngineArgs) -> FastAPI:
         steps: Optional[int] = None,
         guidance: Optional[float] = None,
         seed: Optional[int] = None,
+        upscale: Optional[Literal["nearest", "bilinear"]] = None,
     ):
         loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[tuple] = asyncio.Queue()
+        queue: asyncio.Queue[tuple] = asyncio.Queue(maxsize=64)
+        cancelled = threading.Event()
 
         def push(item: tuple) -> None:
-            loop.call_soon_threadsafe(queue.put_nowait, item)
+            """Hand ``item`` to the event loop; drop frames for a stalled client."""
+            def put() -> None:
+                if queue.full():
+                    return
+                queue.put_nowait(item)
+            try:
+                loop.call_soon_threadsafe(put)
+            except RuntimeError:  # loop closed while the worker was still running
+                cancelled.set()
 
         class_id, class_name, match = resolve(prompt)
 
@@ -185,8 +202,14 @@ def create_app(args: EngineArgs) -> FastAPI:
                 res = engine.generate(
                     prompt, n=n, steps=steps, guidance=guidance, seed=seed,
                     on_frame=lambda i, total, png: push(("frame", i, total, _b64(png))),
+                    should_stop=cancelled.is_set,
+                    upscale=upscale,
                 )
                 push(("done", res))
+            except ClientGone:
+                print("stream: client left, generation aborted", flush=True)
+            except EngineBusy as exc:
+                push(("error", str(exc)))
             except Exception as exc:  # surface the error in the browser, don't hang the SSE
                 push(("error", f"{type(exc).__name__}: {exc}"))
 
@@ -199,7 +222,12 @@ def create_app(args: EngineArgs) -> FastAPI:
             worker = loop.run_in_executor(None, work)
             try:
                 while True:
-                    item = await queue.get()
+                    try:
+                        item = await asyncio.wait_for(queue.get(), timeout=10)
+                    except asyncio.TimeoutError:
+                        # keep the connection warm through proxies while the GPU works
+                        yield ": ping\n\n"
+                        continue
                     if item[0] == "frame":
                         _, i, total, b64 = item
                         yield sse({"event": "frame", "i": i, "total": total,
@@ -208,13 +236,15 @@ def create_app(args: EngineArgs) -> FastAPI:
                         res: GenerationResult = item[1]
                         for im in res.images:
                             store.put(im.image_id, im.png)
-                        yield sse({"event": "done", **_result_payload(res)})
+                        yield sse({"event": "done", **_result_payload(res, include_b64=False)})
                         break
                     else:
                         yield sse({"event": "error", "message": item[1]})
                         break
             finally:
-                await worker
+                # the client may have gone away: tell the worker to stop early
+                cancelled.set()
+                worker.cancel()
             yield "data: [DONE]\n\n"
 
         return StreamingResponse(
@@ -228,12 +258,16 @@ def create_app(args: EngineArgs) -> FastAPI:
     async def images_generations(req: ImagesRequest):
         loop = asyncio.get_running_loop()
         t0 = time.time()
-        res = await loop.run_in_executor(
-            None,
-            lambda: engine.generate(
-                req.prompt, n=req.n, steps=req.steps, guidance=req.guidance, seed=req.seed, emit_frames=False
-            ),
-        )
+        try:
+            res = await loop.run_in_executor(
+                None,
+                lambda: engine.generate(
+                    req.prompt, n=req.n, steps=req.steps, guidance=req.guidance, seed=req.seed,
+                    emit_frames=False,
+                ),
+            )
+        except EngineBusy as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
         data = []
         for im in res.images:
             store.put(im.image_id, im.png)

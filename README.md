@@ -21,6 +21,8 @@ type "a horse in the rain"
               (timestep + class, CFG)
 ```
 
+![micro-diffusion web UI](docs/ui.jpg)
+
 ## What it implements
 
 - **Forward process** — cosine (Nichol & Dhariwal) β schedule, `q(x_t | x_0)`.
@@ -67,13 +69,24 @@ tests/            CPU-only smoke tests (python tests/test_smoke.py)
 deploy/           supervisor units + Cloudflare tunnel for a GPU box
 ```
 
+## Samples
+
+Ten classes, two samples each (guidance 2.5, 32 DDIM steps, 40 epochs on one GTX 1080):
+
+![generated samples](docs/samples_grid.jpg)
+
+For reference, the real CIFAR-10 images the model was trained on — same 32×32
+budget, which is the honest scale for "a diffusion model in one sitting":
+
+![cifar-10 reference](docs/cifar10_reference.jpg)
+
 ## Run
 
 ```bash
 pip install -r requirements.txt      # torch, numpy, fastapi, uvicorn, pydantic
 
-# 1. train (CIFAR-10 is downloaded automatically; ~1 h on a GTX 1080)
-python -m micro_diffusion train --base-channels 64 --batch-size 64 --epochs 40
+# 1. train (CIFAR-10 is downloaded automatically; ~85 min on a GTX 1080)
+python -m micro_diffusion train --base-channels 64 --batch-size 64 --epochs 40 --no-amp
 
 # 2. generate offline
 python -m micro_diffusion sample --prompt "a cat" --n 4 --out samples/cat.png
@@ -118,11 +131,35 @@ guidance, and reports ms/step and images/second:
 python bench.py --checkpoint checkpoints/cifar10.pt --batches 1,2,4 --steps 16,32,64
 ```
 
+Measured on the reference box (GTX 1080 8 GB, fp16, 6.8M-param model, sharing the
+card with three other model servers):
+
+| batch | steps | CFG | latency | ms/step | images/s |
+|------:|------:|----:|--------:|--------:|---------:|
+| 1 | 16 | 1.0 | 298 ms | 18.6 | 3.36 |
+| 1 | 32 | 2.5 | 597 ms | 18.7 | 1.67 |
+| 1 | 64 | 2.5 | 1185 ms | 18.5 | 0.84 |
+| 4 | 16 | 2.5 | 345 ms | 21.5 | 11.61 |
+| 4 | 32 | 2.5 | 654 ms | 20.4 | 6.11 |
+| 4 | 64 | 2.5 | 1276 ms | 19.9 | 3.13 |
+
+A DDIM step costs ~19 ms either way, so batching is almost free: four 32-step
+images take 1.3 s, i.e. 0.32 s per image. Classifier-free guidance doubles the
+UNet passes but is only ~5% slower in practice, because batch-1 steps are
+launch-bound rather than compute-bound.
+
+The bottleneck for the *live* UI is the network, not the GPU: a bilinear 256×256
+PNG is ~130 KB while the nearest-neighbour one is ~10 KB, and this box's edge
+delivers ~50 KB/s to a distant client. Hence: denoising frames are tiny 128 px
+previews, the SSE `done` event carries URLs instead of base64, and `--upscale`
+defaults to `nearest` (the UI's "smooth upscale" checkbox opts into bilinear).
+
 ## Scope / simplifications vs. Stable Diffusion
 
 - **Pixel space, 32×32** — no VAE, no latent diffusion, no 512px. Generating at
   32×32 keeps a full training run on one consumer card. The UI upscales ×8 for
-  display — bilinear by default, with `--upscale nearest` if you prefer honest pixels.
+  display: crisp nearest-neighbour pixels by default (`--upscale bilinear` for
+  the smooth version, ~12× the download).
 - **Ten classes, not free text** — the "text encoder" is a keyword table. A real
   SDK uses CLIP/T5 embeddings; here the conditioning is one embedding row per
   class, which is what makes the model trainable in an hour.
@@ -143,8 +180,9 @@ python bench.py --checkpoint checkpoints/cifar10.pt --batches 1,2,4 --steps 16,3
 | `--default-guidance` | CFG weight when the request omits `guidance` (2.5) |
 | `--max-batch` | cap on images per request (4; each costs 2 UNet passes with CFG) |
 | `--scale` | display upscale factor (8 → 256px) |
-| `--upscale` | `bilinear` (soft, default) or `nearest` (crisp pixels) |
+| `--upscale` | `nearest` (crisp, ~10 KB, default) or `bilinear` (smooth, ~130 KB) |
 | `--dtype` | `auto` → fp16 on CUDA (Pascal has no bf16), fp32 on CPU |
+| `--queue-timeout` | seconds a request waits for the GPU slot before 503 (45) |
 | `--no-reload` | disable hot-reloading the checkpoint while training writes it |
 | `--base-channels` | UNet width (64 → 6.8M params, 96 → 15.3M) |
 | `--label-dropout` | fraction of labels replaced by the null class (CFG) |
