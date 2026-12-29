@@ -105,9 +105,10 @@ matched, because pretending this is CLIP would be a lie.
 
 ## Live demo
 
-<https://github.com/lzwjava/micro-diffusion> — deployed on a single
-**GTX 1080 (8 GB, sm_61)**, fp16, sharing the card with three other model
-servers. See `deploy/README.md` for the supervisor + Cloudflare setup.
+<https://diffusion.lzwjava.com/> — deployed on a single **GTX 1080 (8 GB,
+
+sm_61)**, fp16, sharing the card with three other model servers. See
+`deploy/README.md` for the supervisor + Cloudflare setup.
 
 ## Benchmark
 

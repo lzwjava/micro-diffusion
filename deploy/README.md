@@ -72,6 +72,43 @@ supervisorctl reread && supervisorctl update
 cat /var/log/micro-diffusion/tunnel-url.txt      # quick-tunnel URL, if used
 ```
 
+### Creating the named tunnel from the API (what this box uses)
+
+The live tunnel is `diffusion` — `3ec69914-2d9a-4809-b414-a150bf16e2aa` in
+account `4c073cd42000b12a4d61bb679c0043d4`, zone `lzwjava.com`
+(`9239089706465102b36468c12de329b5`), remotely-managed config:
+
+```bash
+TOKEN=...                       # cfat_… with Tunnel + DNS + Workers Routes edit
+ACC=4c073cd42000b12a4d61bb679c0043d4; ZONE=9239089706465102b36468c12de329b5
+TID=$(curl -s -X POST "https://api.cloudflare.com/client/v4/accounts/$ACC/cfd_tunnel" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"diffusion","config_src":"cloudflare"}' | jq -r .result.id)
+
+curl -s -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACC/cfd_tunnel/$TID/configurations" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"config":{"ingress":[{"hostname":"diffusion.lzwjava.com","service":"http://localhost:10202"},{"service":"http_status:404"}]}}'
+
+curl -s -X POST "https://api.cloudflare.com/client/v4/zones/$ZONE/dns_records" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"type\":\"CNAME\",\"name\":\"diffusion\",\"content\":\"$TID.cfargotunnel.com\",\"proxied\":true}"
+
+# required: the zone has a catch-all `*.lzwjava.com/* -> jekyll-ai-blog` Worker
+# route, so every tunnelled hostname needs its own pass-through route
+curl -s -X POST "https://api.cloudflare.com/client/v4/zones/$ZONE/workers/routes" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"pattern":"diffusion.lzwjava.com/*","script":"lzwjava-passthrough"}'
+
+# then on the box:
+curl -s "https://api.cloudflare.com/client/v4/accounts/$ACC/cfd_tunnel/$TID/token" \
+  -H "Authorization: Bearer $TOKEN" | jq -r .result > /etc/cloudflared/diffusion.token
+chmod 600 /etc/cloudflared/diffusion.token
+supervisorctl restart cloudflared-diffusion
+```
+
+The tunnel's metrics endpoint is `127.0.0.1:20255` — **not** 20254, which the
+whisper tunnel already owns on this box.
+
 ## Notes on the 8 GB card
 
 * `--dtype float16`: Pascal has no bf16 tensor math; fp16 autocast is ~2× faster.
